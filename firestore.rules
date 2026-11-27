@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1 / Safety Net: Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidEqBand(val) {
+      return val is number && val >= -12 && val <= 12;
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap & Synchronicity with Blueprint)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'volume', 'isShuffle',
+          'repeatMode', 'eqPreset', 'eqGains', 'lastTrackId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'volume', 'isShuffle',
+          'repeatMode', 'eqPreset', 'eqGains', 'lastTrackId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.volume is number && data.volume >= 0 && data.volume <= 1
+        && data.isShuffle is bool
+        && data.repeatMode is string && data.repeatMode.size() <= 10
+        && data.repeatMode in ['off', 'all', 'one']
+        && data.eqPreset is string && data.eqPreset.size() <= 40
+        && data.eqGains is list && data.eqGains.size() == 5
+        && isValidEqBand(data.eqGains[0])
+        && isValidEqBand(data.eqGains[1])
+        && isValidEqBand(data.eqGains[2])
+        && isValidEqBand(data.eqGains[3])
+        && isValidEqBand(data.eqGains[4])
+        && data.lastTrackId is string && data.lastTrackId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrack(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'artist', 'album', 'format', 'duration',
+          'audioUrl', 'storagePath', 'coverUrl', 'source', 'liked',
+          'fileSize', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'artist', 'album', 'format', 'duration',
+          'audioUrl', 'storagePath', 'coverUrl', 'source', 'liked',
+          'fileSize', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 160
+        && data.album is string && data.album.size() <= 160
+        && data.format is string && data.format.size() <= 20
+        && data.duration is number && data.duration >= 0 && data.duration <= 86400
+        && data.audioUrl is string && data.audioUrl.size() <= 2000
+        && data.storagePath is string && data.storagePath.size() <= 500
+        && data.coverUrl is string && data.coverUrl.size() <= 2000
+        && data.source is string && data.source.size() <= 20
+        && data.source in ['cloud', 'local', 'demo']
+        && data.liked is bool
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 524288000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'trackIds', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.trackIds is list && data.trackIds.size() <= 200
+        && (data.trackIds.size() == 0 || (data.trackIds[0] is string && data.trackIds[0].size() >= 1 && data.trackIds[0].size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules: /users/{userId}
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update playback & equalizer preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'volume', 'isShuffle', 'repeatMode', 'eqPreset', 'eqGains', 'lastTrackId', 'updatedAt'
+          ])
+          // Action: Update display metadata
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // =======================================================================
+      // Subcollection Rules: /users/{userId}/tracks/{trackId}
+      // =======================================================================
+      match /tracks/{trackId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(trackId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(trackId)
+          && isValidTrack(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(trackId)
+          && isValidTrack(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Toggle liked state
+            incoming().diff(existing()).affectedKeys().hasOnly(['liked', 'updatedAt'])
+            // Action: Rename or edit track metadata
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'album', 'updatedAt'])
+            // Action: Update resolved duration or cloud media attachment
+            || incoming().diff(existing()).affectedKeys().hasOnly(['duration', 'audioUrl', 'storagePath', 'coverUrl', 'source', 'fileSize', 'updatedAt'])
+          )
+          && hasParentUser(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(trackId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+
+      // =======================================================================
+      // Subcollection Rules: /users/{userId}/playlists/{playlistId}
+      // =======================================================================
+      match /playlists/{playlistId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(playlistId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(playlistId)
+          && isValidPlaylist(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(playlistId)
+          && isValidPlaylist(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Rename or update description
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'updatedAt'])
+            // Action: Modify ordered track list
+            || incoming().diff(existing()).affectedKeys().hasOnly(['trackIds', 'updatedAt'])
+          )
+          && hasParentUser(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(playlistId)
+          && existing().ownerId == request.auth.uid
+          && hasParentUser(userId);
+      }
+    }
+  }
+}

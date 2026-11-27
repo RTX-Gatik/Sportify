@@ -1,0 +1,25 @@
+appId: com.spotifystudio.desktop
+productName: Spotify Studio
+copyright: Copyright © 2026 Spotify Studio
+asar: true
+compression: maximum
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-Windows-${arch}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

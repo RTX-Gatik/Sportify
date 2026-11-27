@@ -1,0 +1,6 @@
+{
+  "name": "Spotify Studio — Cloud Audio Player",
+  "description": "High-performance desktop-ready music player with real-time 60fps audio visualization, 5-band equalizer, offline IndexedDB playback, and multi-device Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

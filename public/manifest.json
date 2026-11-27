@@ -1,0 +1,17 @@
+{
+  "name": "Spotify Studio — Cloud Audio Player",
+  "short_name": "Spotify Studio",
+  "description": "High-performance desktop-ready music player with real-time audio visualization and multi-device cloud sync.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/assets/aistudio/logo_1226c956.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}

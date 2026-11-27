@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced playback preferences, equalizer curve, and non-PII display metadata for a user across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Display name shown in the player header."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Profile avatar URL."
+        },
+        "volume": {
+          "type": "number",
+          "description": "Master output volume from 0 to 1."
+        },
+        "isShuffle": {
+          "type": "boolean",
+          "description": "Whether shuffle playback is enabled."
+        },
+        "repeatMode": {
+          "type": "string",
+          "enum": ["off", "all", "one"],
+          "description": "Repeat behavior for queue playback."
+        },
+        "eqPreset": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Active 5-band equalizer preset name."
+        },
+        "eqGains": {
+          "type": "array",
+          "description": "Five numeric dB gain values between -12 and 12."
+        },
+        "lastTrackId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Most recently played track ID for cross-device resume."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "volume",
+        "isShuffle",
+        "repeatMode",
+        "eqPreset",
+        "eqGains",
+        "lastTrackId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Track": {
+      "title": "Track",
+      "description": "An audio track synced in the user's cloud music library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Track title."
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Track artist."
+        },
+        "album": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Album or source label."
+        },
+        "format": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Audio format badge (e.g., MP3, FLAC, WAV, STUDIO)."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Track duration in seconds."
+        },
+        "audioUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Cloud Storage download URL, stream URL, or local-indexeddb marker."
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Firebase Storage object path if uploaded to cloud."
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional cover image URL."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["cloud", "local", "demo"],
+          "description": "Origin of the audio media."
+        },
+        "liked": {
+          "type": "boolean",
+          "description": "Whether the track is in Liked Songs."
+        },
+        "fileSize": {
+          "type": "number",
+          "description": "File size in bytes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "artist",
+        "album",
+        "format",
+        "duration",
+        "audioUrl",
+        "storagePath",
+        "coverUrl",
+        "source",
+        "liked",
+        "fileSize",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "A user-curated playlist referencing synced track IDs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Playlist name."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional playlist description."
+        },
+        "trackIds": {
+          "type": "array",
+          "description": "Ordered list of track document IDs (max 200)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "description",
+        "trackIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User playback preferences, equalizer state, and cloud sync anchor document."
+    },
+    "/users/{userId}/tracks/{trackId}": {
+      "schema": {
+        "$ref": "#/entities/Track"
+      },
+      "description": "Tracks belonging to a specific user, synced across all signed-in devices."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": {
+        "$ref": "#/entities/Playlist"
+      },
+      "description": "Custom playlists belonging to a specific user."
+    }
+  }
+}

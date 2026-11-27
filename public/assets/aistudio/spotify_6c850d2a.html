@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#121212">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Spotify – Web Player</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- Firebase Compatibility SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
+  <!-- jsmediatags for Real ID3 Metadata -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            spotify: {
+              base: '#121212',
+              card: '#181818',
+              cardHover: '#282828',
+              elevated: '#242424',
+              green: '#1ed760',
+              greenHover: '#1fdf64',
+              subtext: '#b3b3b3',
+              border: '#282828'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Ultra-smooth Spotify Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.35); }
+
+    /* Performance-tuned spring button animations */
+    .spring-btn {
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, opacity 0.2s ease, color 0.15s ease;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .spring-btn:hover {
+      transform: scale(1.08);
+    }
+    .spring-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Range slider transitions & custom scrubber */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: #4d4d4d;
+      border-radius: 9999px;
+      height: 4px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      cursor: pointer;
+      opacity: 0;
+      transform: scale(0.6);
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+    }
+    .slider-container:hover input[type=range]::-webkit-slider-thumb {
+      opacity: 1;
+      transform: scale(1.15);
+    }
+    .slider-container:hover input[type=range] {
+      background: #1ed760;
+    }
+    @media (pointer: coarse) {
+      input[type=range]::-webkit-slider-thumb {
+        opacity: 1;
+        width: 14px;
+        height: 14px;
+        transform: scale(1);
+      }
+    }
+
+    /* Animated Soundwave Equalizer */
+    .equalizer-bar {
+      display: inline-block;
+      width: 3px;
+      background-color: #1ed760;
+      border-radius: 2px;
+      animation: soundBars 0.75s ease-in-out infinite alternate;
+    }
+    .equalizer-bar:nth-child(1) { height: 12px; animation-delay: 0.1s; }
+    .equalizer-bar:nth-child(2) { height: 16px; animation-delay: 0.3s; }
+    .equalizer-bar:nth-child(3) { height: 8px;  animation-delay: 0.5s; }
+    .equalizer-bar:nth-child(4) { height: 14px; animation-delay: 0.2s; }
+    @keyframes soundBars {
+      0% { height: 3px; }
+      100% { height: 16px; }
+    }
+
+    /* Toast Notification Animation */
+    @keyframes slideUpFade {
+      0% { opacity: 0; transform: translate(-50%, 20px) scale(0.95); }
+      100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .toast-anim {
+      animation: slideUpFade 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Staggered Row Animation */
+    @keyframes rowFadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .song-row {
+      animation: rowFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Safe bottom padding on mobile */
+    .mobile-safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  </style>
+</head>
+<body class="bg-black text-white h-screen flex flex-col font-sans select-none overflow-hidden antialiased">
+
+  <!-- TOP APPLICATION CONTAINER -->
+  <div class="flex flex-1 overflow-hidden p-1.5 md:p-2 gap-2">
+
+    <!-- LEFT SIDEBAR (Desktop) -->
+    <aside class="hidden md:flex w-64 md:w-72 flex-col gap-2 shrink-0 h-full">
+      <!-- Brand & Main Navigation -->
+      <div class="bg-spotify-base rounded-lg p-5 flex flex-col gap-5 border border-white/5">
+        <div class="flex items-center gap-2 cursor-pointer group" onclick="navigateTab('home')">
+          <!-- Exact Authentic Spotify SVG Logo -->
+          <svg class="w-8 h-8 text-white group-hover:text-spotify-green transition-transform duration-300 group-hover:scale-105" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.307a.75.75 0 0 1-1.033.249c-2.828-1.728-6.388-2.119-10.582-1.16a.75.75 0 0 1-.334-1.462c4.593-1.05 8.544-.606 11.7 1.34a.75.75 0 0 1 .249 1.033zm1.47-3.268a.938.938 0 0 1-1.291.309c-3.237-1.99-8.172-2.565-11.999-1.403a.938.938 0 0 1-.549-1.792c4.372-1.328 9.81-.69 13.53 1.595a.937.937 0 0 1 .309 1.291zm.126-3.414c-3.882-2.305-10.287-2.518-13.996-1.392a1.125 1.125 0 0 1-.65-2.155c4.258-1.294 11.31-1.047 15.772 1.602a1.125 1.125 0 0 1-1.126 1.945z"/>
+          </svg>
+          <span class="font-bold text-lg tracking-tight">Spotify</span>
+        </div>
+        <nav class="flex flex-col gap-4 text-sm font-semibold">
+          <button onclick="navigateTab('home')" id="navHome" class="flex items-center gap-4 text-white hover:text-white transition group">
+            <i class="ph-fill ph-house text-2xl text-spotify-green"></i>
+            <span class="group-hover:translate-x-1 transition-transform">Home</span>
+          </button>
+          <button onclick="focusSearchInput()" id="navSearch" class="flex items-center gap-4 text-spotify-subtext hover:text-white transition group">
+            <i class="ph-bold ph-magnifying-glass text-2xl group-hover:text-white transition-colors"></i>
+            <span class="group-hover:translate-x-1 transition-transform">Search</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Library Container -->
+      <div class="bg-spotify-base rounded-lg flex-1 flex flex-col overflow-hidden p-3 border border-white/5">
+        <div class="flex items-center justify-between px-2 py-2">
+          <button onclick="navigateTab('library')" class="flex items-center gap-3 text-spotify-subtext hover:text-white transition font-semibold text-sm">
+            <i class="ph-bold ph-books text-2xl"></i>
+            <span>Your Library</span>
+          </button>
+          <div class="flex items-center gap-1">
+            <button onclick="triggerFolderPicker()" title="Load local songs folder" class="p-2 rounded-full hover:bg-spotify-card text-spotify-subtext hover:text-white hover:scale-110 active:scale-90 transition">
+              <i class="ph-bold ph-folder-notch-open text-xl text-spotify-green"></i>
+            </button>
+            <button onclick="clearAllSongs()" title="Remove all tracks" class="p-2 rounded-full hover:bg-spotify-card text-spotify-subtext hover:text-red-400 hover:scale-110 active:scale-90 transition">
+              <i class="ph-bold ph-trash text-lg"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Tags -->
+        <div class="flex gap-2 px-2 py-2 overflow-x-auto no-scrollbar">
+          <button onclick="setFilterCategory('all')" id="sidePillAll" class="bg-white text-black text-xs px-3 py-1.5 rounded-full font-bold transition hover:scale-105 active:scale-95 whitespace-nowrap">All</button>
+          <button onclick="setFilterCategory('liked')" id="sidePillLiked" class="bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs px-3 py-1.5 rounded-full font-medium transition hover:scale-105 active:scale-95 whitespace-nowrap">Liked Songs</button>
+        </div>
+
+        <!-- Hidden Audio File Pickers -->
+        <input type="file" id="folderPickerInput" webkitdirectory multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" class="hidden" onchange="handleFolderSelect(event)">
+        <input type="file" id="trackUploadInput" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" class="hidden" onchange="handleFileSelect(event)">
+
+        <!-- Quick Access: Liked Songs Card -->
+        <div class="mt-2 space-y-1 pr-1">
+          <div onclick="setFilterCategory('liked')" class="flex items-center gap-3 p-2.5 rounded-md hover:bg-spotify-card cursor-pointer transition group">
+            <div class="w-12 h-12 rounded bg-gradient-to-br from-indigo-700 via-purple-600 to-pink-500 flex items-center justify-center text-white shrink-0 shadow-lg group-hover:scale-105 transition-transform">
+              <i class="ph-fill ph-heart text-2xl"></i>
+            </div>
+            <div class="flex flex-col overflow-hidden">
+              <span class="text-sm font-semibold truncate group-hover:text-spotify-green transition">Liked Songs</span>
+              <span class="text-xs text-spotify-subtext flex items-center gap-1">
+                <i class="ph-fill ph-push-pin text-[10px] text-spotify-green"></i>
+                <span id="likedCountSidebar">0 tracks</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div id="libraryList" class="flex-1 overflow-y-auto mt-1 space-y-1 pr-1"></div>
+
+        <div class="p-2 border-t border-spotify-border/40 mt-auto flex items-center justify-between text-[11px] text-spotify-subtext">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-spotify-green animate-pulse"></span> Background Play Active</span>
+          <button onclick="clearAllSongs()" class="hover:underline text-[10px] text-zinc-500 hover:text-red-400">Clear</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN SCROLLABLE CONTENT VIEW -->
+    <main class="flex-1 bg-gradient-to-b from-[#1e3264]/40 via-spotify-base to-spotify-base rounded-lg flex flex-col overflow-hidden relative border border-white/5">
+      <!-- Sticky Top Navbar -->
+      <header class="h-16 px-4 md:px-6 flex items-center justify-between shrink-0 bg-transparent z-20 backdrop-blur-md" id="topNavbar">
+        <div class="flex items-center gap-2 md:gap-3 flex-1 max-w-xl">
+          <div class="hidden sm:flex gap-2">
+            <button onclick="window.history.back()" class="w-8 h-8 rounded-full bg-black/60 flex items-center justify-center text-white/70 hover:text-white hover:scale-110 active:scale-95 transition">
+              <i class="ph-bold ph-caret-left text-lg"></i>
+            </button>
+            <button onclick="window.history.forward()" class="w-8 h-8 rounded-full bg-black/60 flex items-center justify-center text-white/70 hover:text-white hover:scale-110 active:scale-95 transition">
+              <i class="ph-bold ph-caret-right text-lg"></i>
+            </button>
+          </div>
+
+          <!-- Live Search Bar -->
+          <div class="relative flex-1" id="searchBarContainer">
+            <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-spotify-subtext text-lg"></i>
+            <input type="text" id="globalSearchInput" placeholder="What do you want to play?" oninput="handleSearch(this.value)"
+              class="w-full pl-10 pr-4 py-2 text-sm bg-spotify-elevated hover:bg-spotify-cardHover focus:bg-spotify-elevated focus:ring-2 focus:ring-white rounded-full text-white placeholder-spotify-subtext outline-none transition duration-200" />
+          </div>
+        </div>
+
+        <!-- Clean Action Buttons -->
+        <div class="flex items-center gap-2 md:gap-3 ml-2">
+          <!-- Sleep Timer Button -->
+          <button onclick="toggleSleepTimerModal()" id="sleepTimerBtn" class="flex items-center gap-1.5 bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold px-3 py-2 rounded-full hover:scale-105 active:scale-95 transition border border-white/10" title="Set Sleep Timer">
+            <i class="ph-bold ph-moon-stars text-sm text-spotify-green" id="sleepTimerIcon"></i>
+            <span id="sleepTimerLabel" class="hidden sm:inline">Sleep Timer</span>
+          </button>
+          <!-- Remove All -->
+          <button onclick="clearAllSongs()" class="flex items-center gap-1.5 bg-zinc-800/80 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 text-xs font-semibold px-3 py-2 rounded-full hover:scale-105 active:scale-95 transition border border-white/10" title="Remove all songs">
+            <i class="ph-bold ph-trash text-sm"></i>
+            <span class="hidden sm:inline">Remove All</span>
+          </button>
+          <!-- Add Music -->
+          <button onclick="triggerFilePicker()" class="flex items-center gap-2 bg-white text-black text-xs font-bold px-4 py-2 rounded-full hover:scale-105 active:scale-95 transition shadow-lg cursor-pointer">
+            <i class="ph-bold ph-plus text-base"></i>
+            <span class="hidden sm:inline">Add Music</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Tracks & Content -->
+      <div id="scrollContent" class="flex-1 overflow-y-auto px-4 md:px-6 pb-36 md:pb-28">
+        <!-- CATEGORY PILLS -->
+        <div class="flex gap-2 py-3 sticky top-0 bg-spotify-base/90 backdrop-blur-md z-10 -mx-4 md:-mx-6 px-4 md:px-6 border-b border-white/5">
+          <button onclick="setFilterCategory('all')" id="pillAll" class="cat-pill active bg-white text-black text-xs font-bold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95">All Tracks</button>
+          <button onclick="setFilterCategory('liked')" id="pillLiked" class="cat-pill bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs font-semibold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95">Liked</button>
+          <button onclick="setFilterCategory('local')" id="pillLocal" class="cat-pill bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs font-semibold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95">Local Storage</button>
+        </div>
+
+        <!-- HERO BANNER -->
+        <div id="heroBanner" class="relative rounded-xl overflow-hidden mt-3 mb-6 p-5 md:p-8 bg-gradient-to-r from-emerald-900 via-teal-950 to-zinc-900 border border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 md:gap-6 shadow-2xl">
+          <div class="space-y-2 md:space-y-3 max-w-xl">
+            <span class="text-xs uppercase font-extrabold tracking-wider text-emerald-400 flex items-center gap-1.5">
+              <i class="ph-fill ph-disc text-sm animate-spin" style="animation-duration: 6s;"></i> High-Fidelity Audio Engine
+            </span>
+            <h1 class="text-2xl md:text-5xl font-extrabold tracking-tight" id="heroTitle">My Music Library</h1>
+            <p class="text-xs md:text-sm text-zinc-300" id="heroDescription">Plays all your local MP3, M4A, AAC, and WAV audio offline with fluid seek scrubbing, background notifications, and sleep timer.</p>
+            <div class="pt-2 flex items-center gap-3">
+              <button onclick="playHeroTrack()" class="bg-spotify-green hover:bg-spotify-greenHover text-black font-bold text-xs md:text-sm px-6 md:px-7 py-2.5 md:py-3 rounded-full flex items-center gap-2 hover:scale-105 active:scale-95 transition shadow-xl">
+                <i class="ph-fill ph-play text-base translate-x-0.5"></i> Play Library
+              </button>
+              <button onclick="triggerFolderPicker()" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs md:text-sm px-4 md:px-5 py-2.5 md:py-3 rounded-full flex items-center gap-2 hover:scale-105 active:scale-95 transition">
+                <i class="ph-bold ph-folder-notch-open text-base"></i> Load Folder
+              </button>
+            </div>
+          </div>
+          <!-- Hero Logo Icon Box -->
+          <div class="w-28 h-28 md:w-40 md:h-40 rounded-xl bg-gradient-to-br from-zinc-800 to-black border border-white/10 flex items-center justify-center shadow-2xl shrink-0 hidden sm:flex group">
+            <svg class="w-16 h-16 md:w-20 md:h-20 text-spotify-green group-hover:scale-110 transition-transform duration-300 drop-shadow-[0_10px_20px_rgba(30,215,96,0.3)]" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.498 17.307a.75.75 0 0 1-1.033.249c-2.828-1.728-6.388-2.119-10.582-1.16a.75.75 0 0 1-.334-1.462c4.593-1.05 8.544-.606 11.7 1.34a.75.75 0 0 1 .249 1.033zm1.47-3.268a.938.938 0 0 1-1.291.309c-3.237-1.99-8.172-2.565-11.999-1.403a.938.938 0 0 1-.549-1.792c4.372-1.328 9.81-.69 13.53 1.595a.937.937 0 0 1 .309 1.291zm.126-3.414c-3.882-2.305-10.287-2.518-13.996-1.392a1.125 1.125 0 0 1-.65-2.155c4.258-1.294 11.31-1.047 15.772 1.602a1.125 1.125 0 0 1-1.126 1.945z"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- TRACKS LIST / SONGS TABLE -->
+        <section class="mb-12">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base md:text-xl font-bold tracking-tight" id="tableHeaderTitle">Tracks</h2>
+            <div class="text-xs text-spotify-subtext font-medium" id="trackCountLabel">0 songs</div>
+          </div>
+          <div class="bg-spotify-card/40 rounded-lg p-2 border border-white/5">
+            <div class="grid grid-cols-12 text-xs font-semibold text-spotify-subtext px-2 md:px-4 py-2 border-b border-spotify-border">
+              <div class="col-span-1">#</div>
+              <div class="col-span-8 sm:col-span-6 md:col-span-5">Title & Artist</div>
+              <div class="col-span-3 hidden md:block">Album / Format</div>
+              <div class="col-span-3 sm:col-span-5 md:col-span-4 flex items-center justify-end gap-3 md:gap-5 text-right">
+                <i class="ph-bold ph-heart"></i>
+                <i class="ph-bold ph-pencil-simple" title="Rename"></i>
+                <i class="ph-bold ph-clock hidden sm:inline"></i>
+                <i class="ph-bold ph-trash"></i>
+              </div>
+            </div>
+            <div id="songsTableBody" class="divide-y divide-white/5 mt-1"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- BOTTOM STICKY PLAYBACK CONTROLS BAR -->
+  <footer class="h-20 bg-spotify-base border-t border-spotify-border px-3 md:px-4 flex items-center justify-between z-30 select-none">
+    
+    <!-- Left: Now Playing Metadata -->
+    <div class="flex items-center gap-2.5 md:gap-3 w-1/3 md:w-1/4 min-w-[130px] md:min-w-[140px] truncate">
+      <div id="nowPlayingArtContainer" class="w-11 h-11 md:w-14 md:h-14 rounded bg-zinc-800 flex items-center justify-center text-spotify-green shadow shrink-0 overflow-hidden">
+        <img id="nowPlayingArtImg" src="" alt="Album Art" class="w-full h-full object-cover hidden">
+        <i class="ph-fill ph-music-notes-simple text-xl md:text-2xl" id="nowPlayingArtIcon"></i>
+      </div>
+      <div class="flex flex-col overflow-hidden leading-tight">
+        <span id="nowPlayingTitle" class="text-xs md:text-sm font-semibold truncate hover:underline cursor-pointer">No track selected</span>
+        <span id="nowPlayingArtist" class="text-[10px] md:text-[11px] text-spotify-subtext truncate hover:underline cursor-pointer">Select or add music</span>
+      </div>
+      <button onclick="toggleLikeCurrent()" class="spring-btn text-spotify-subtext hover:text-white transition ml-1" id="footerLikeBtn" title="Save to Liked Songs">
+        <i class="ph-bold ph-heart text-base" id="footerLikeIcon"></i>
+      </button>
+    </div>
+
+    <!-- Center: Controls & Scrubber -->
+    <div class="flex flex-col items-center gap-1.5 w-2/3 md:w-2/4 max-w-xl">
+      <div class="flex items-center gap-3 md:gap-6">
+        <button onclick="toggleShuffle()" id="shuffleBtn" title="Shuffle" class="spring-btn hidden sm:block text-spotify-subtext hover:text-white text-lg">
+          <i class="ph-bold ph-shuffle"></i>
+        </button>
+        <button onclick="playPrev()" title="Previous" class="spring-btn text-spotify-subtext hover:text-white text-xl">
+          <i class="ph-fill ph-skip-back"></i>
+        </button>
+        <button onclick="togglePlayPause()" id="mainPlayPauseBtn" title="Play or Pause" class="spring-btn w-9 h-9 md:w-10 md:h-10 rounded-full bg-white text-black flex items-center justify-center shadow-lg">
+          <i class="ph-fill ph-play text-base translate-x-0.5" id="mainPlayIcon"></i>
+        </button>
+        <button onclick="playNext()" title="Next" class="spring-btn text-spotify-subtext hover:text-white text-xl">
+          <i class="ph-fill ph-skip-forward"></i>
+        </button>
+        <button onclick="toggleRepeat()" id="repeatBtn" title="Repeat" class="spring-btn hidden sm:block text-spotify-subtext hover:text-white text-lg">
+          <i class="ph-bold ph-repeat"></i>
+        </button>
+      </div>
+
+      <!-- Scrubber Timeline -->
+      <div class="w-full flex items-center gap-2 text-[10px] md:text-[11px] text-spotify-subtext slider-container">
+        <span id="currTimeLabel" class="w-7 md:w-8 text-right font-mono">0:00</span>
+        <input type="range" id="seekScrubber" min="0" max="100" value="0" step="0.1" oninput="onSeekInput(this.value)" onchange="onSeekChange(this.value)" class="flex-1 cursor-pointer">
+        <span id="totalTimeLabel" class="w-7 md:w-8 font-mono">0:00</span>
+      </div>
+    </div>
+
+    <!-- Right: Volume & Extra Controls (Desktop) -->
+    <div class="hidden md:flex items-center justify-end gap-3 w-1/4 min-w-[140px]">
+      <button onclick="toggleSleepTimerModal()" title="Sleep Timer" class="spring-btn text-spotify-subtext hover:text-white">
+        <i class="ph-bold ph-moon-stars text-lg" id="volSleepIcon"></i>
+      </button>
+      <button onclick="toggleMute()" id="muteBtn" title="Mute/Unmute" class="spring-btn text-spotify-subtext hover:text-white">
+        <i class="ph-bold ph-speaker-high text-lg" id="volumeIcon"></i>
+      </button>
+      <div class="w-24 slider-container flex items-center">
+        <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.8" oninput="setVolume(this.value)" class="w-full cursor-pointer">
+      </div>
+    </div>
+  </footer>
+
+  <!-- MOBILE BOTTOM NAVIGATION (Optimized for Android & iOS) -->
+  <nav class="md:hidden h-14 bg-spotify-base border-t border-spotify-border flex items-center justify-around z-30 mobile-safe-bottom">
+    <button onclick="navigateTab('home')" class="spring-btn flex flex-col items-center gap-0.5 text-white">
+      <i class="ph-fill ph-house text-lg text-spotify-green"></i>
+      <span class="text-[10px]">Home</span>
+    </button>
+    <button onclick="focusSearchInput()" class="spring-btn flex flex-col items-center gap-0.5 text-spotify-subtext">
+      <i class="ph-bold ph-magnifying-glass text-lg"></i>
+      <span class="text-[10px]">Search</span>
+    </button>
+    <button onclick="triggerFilePicker()" class="spring-btn flex flex-col items-center gap-0.5 text-spotify-green">
+      <i class="ph-bold ph-plus-circle text-lg"></i>
+      <span class="text-[10px]">Add Music</span>
+    </button>
+    <button onclick="setFilterCategory('liked')" class="spring-btn flex flex-col items-center gap-0.5 text-spotify-subtext">
+      <i class="ph-bold ph-heart text-lg"></i>
+      <span class="text-[10px]">Liked</span>
+    </button>
+    <button onclick="toggleSleepTimerModal()" class="spring-btn flex flex-col items-center gap-0.5 text-spotify-subtext">
+      <i class="ph-bold ph-moon-stars text-lg"></i>
+      <span class="text-[10px]">Sleep</span>
+    </button>
+  </nav>
+
+  <!-- RENAME SONG MODAL DIALOG -->
+  <div id="renameModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-spotify-elevated rounded-xl p-6 w-full max-w-sm border border-white/10 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div class="flex items-center gap-2">
+          <i class="ph-fill ph-pencil-simple text-spotify-green text-xl"></i>
+          <h3 class="text-base font-bold text-white">Rename Track</h3>
+        </div>
+        <button onclick="closeRenameModal()" class="text-spotify-subtext hover:text-white p-1">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-spotify-subtext mb-1">Song Title</label>
+          <input type="text" id="renameTitleInput" class="w-full bg-zinc-800 border border-white/10 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-spotify-green transition">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-spotify-subtext mb-1">Artist Name</label>
+          <input type="text" id="renameArtistInput" class="w-full bg-zinc-800 border border-white/10 rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-spotify-green transition">
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeRenameModal()" class="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white transition">Cancel</button>
+        <button onclick="saveRename()" class="bg-spotify-green hover:bg-spotify-greenHover text-black text-xs font-bold px-5 py-2 rounded-full transition">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLEEP TIMER MODAL DIALOG -->
+  <div id="sleepTimerModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-spotify-elevated rounded-xl p-6 w-full max-w-xs border border-white/10 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="ph-fill ph-moon-stars text-spotify-green text-xl"></i>
+          <h3 class="text-base font-bold text-white">Sleep Timer</h3>
+        </div>
+        <button onclick="toggleSleepTimerModal()" class="text-spotify-subtext hover:text-white p-1">
+          <i class="ph-bold ph-x text-lg"></i>
+        </button>
+      </div>
+      <p class="text-xs text-spotify-subtext">Audio stops smoothly when the timer finishes.</p>
+      <div class="space-y-2">
+        <button onclick="setSleepTimer(5)" class="w-full text-left px-3 py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition flex justify-between">
+          <span>5 minutes</span> <span class="text-spotify-subtext">Quick nap</span>
+        </button>
+        <button onclick="setSleepTimer(15)" class="w-full text-left px-3 py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition flex justify-between">
+          <span>15 minutes</span> <span class="text-spotify-subtext">Short</span>
+        </button>
+        <button onclick="setSleepTimer(30)" class="w-full text-left px-3 py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition flex justify-between">
+          <span>30 minutes</span> <span class="text-spotify-subtext">Standard</span>
+        </button>
+        <button onclick="setSleepTimer(60)" class="w-full text-left px-3 py-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition flex justify-between">
+          <span>1 hour</span> <span class="text-spotify-subtext">Deep sleep</span>
+        </button>
+        <button onclick="cancelSleepTimer()" id="cancelSleepBtn" class="hidden w-full text-center px-3 py-2 rounded bg-red-500/20 text-red-400 text-xs font-bold hover:bg-red-500/30 transition">
+          Turn Off Timer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastNotification" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 bg-spotify-elevated border border-spotify-green/40 text-white text-xs px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 z-50 toast-anim">
+    <i class="ph-fill ph-check-circle text-spotify-green text-base"></i>
+    <span id="toastMessage">Notification</span>
+  </div>
+
+  <!-- HTML5 Native Audio Engine -->
+  <audio id="audioEngine" preload="metadata"></audio>
+
+  <script>
+    /* ==========================================================================
+       FIREBASE CONFIGURATION
+       Paste your Firebase Project credentials inside this object:
+       ========================================================================== */
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.appspot.com",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    let isFirebaseReady = false;
+    let db = null;
+    let storage = null;
+
+    // Check if user has replaced the default placeholders with real keys
+    if (firebaseConfig.apiKey && firebaseConfig.apiKey !== "YOUR_API_KEY" && typeof firebase !== 'undefined') {
+      try {
+        firebase.initializeApp(firebaseConfig);
+        db = firebase.firestore();
+        storage = firebase.storage();
+        isFirebaseReady = true;
+        console.log("Firebase initialized successfully.");
+      } catch (e) {
+        console.warn("Firebase initialization error:", e);
+      }
+    }
+
+    let state = {
+      tracks: [],
+      currentTrackIndex: -1,
+      isPlaying: false,
+      isShuffle: false,
+      isRepeat: false,
+      volume: 0.8,
+      isMuted: false,
+      activeCategory: 'all',
+      searchQuery: '',
+      sleepTimer: null,
+      sleepTimeLeft: 0,
+      renamingTrackId: null
+    };
+
+    const audio = document.getElementById('audioEngine');
+    const seekScrubber = document.getElementById('seekScrubber');
+    const volumeSlider = document.getElementById('volumeSlider');
+    let isSeeking = false;
+    let sleepInterval = null;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      setupAudio();
+      setupMediaSession();
+
+      if (isFirebaseReady) {
+        // Real-time synchronization across devices via Firestore
+        subscribeToFirestoreTracks();
+      } else {
+        // Fallback to local storage
+        loadSavedTracks();
+        renderTracksTable();
+        updatePlayerUI();
+        updateLikedCounter();
+      }
+    });
+
+    function triggerFolderPicker() {
+      const el = document.getElementById('folderPickerInput');
+      if (el) el.click();
+    }
+
+    function triggerFilePicker() {
+      const el = document.getElementById('trackUploadInput');
+      if (el) el.click();
+    }
+
+    // -------------------------------------------------------------
+    // Firebase Real-time Firestore Sync
+    // -------------------------------------------------------------
+    function subscribeToFirestoreTracks() {
+      db.collection('tracks').orderBy('createdAt', 'desc').onSnapshot(snapshot => {
+        const cloudTracks = [];
+        snapshot.forEach(doc => {
+          cloudTracks.push({
+            id: doc.id,
+            ...doc.data()
+          });
+        });
+
+        // Merge with any current blob-playing track if applicable
+        const currentPlayingTrack = state.currentTrackIndex >= 0 ? state.tracks[state.currentTrackIndex] : null;
+        state.tracks = cloudTracks;
+
+        if (currentPlayingTrack) {
+          const newIdx = state.tracks.findIndex(t => t.id === currentPlayingTrack.id);
+          state.currentTrackIndex = newIdx >= 0 ? newIdx : -1;
+        }
+
+        renderTracksTable();
+        updatePlayerUI();
+        updateLikedCounter();
+      }, err => {
+        console.error("Firestore sync error:", err);
+        loadSavedTracks();
+        renderTracksTable();
+        updatePlayerUI();
+        updateLikedCounter();
+      });
+    }
+
+    function loadSavedTracks() {
+      const stored = localStorage.getItem('spotify_tracks');
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          state.tracks = parsed.filter(t => !t.audioUrl.startsWith('blob:'));
+        } catch (e) {
+          state.tracks = [];
+        }
+      } else {
+        state.tracks = [];
+      }
+    }
+
+    function saveTracks() {
+      const persistable = state.tracks.filter(t => !t.audioUrl.startsWith('blob:'));
+      localStorage.setItem('spotify_tracks', JSON.stringify(persistable));
+      updateLikedCounter();
+    }
+
+    function updateLikedCounter() {
+      const count = state.tracks.filter(t => t.liked).length;
+      const el = document.getElementById('likedCountSidebar');
+      if (el) el.textContent = `${count} track${count === 1 ? '' : 's'}`;
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toastNotification');
+      const text = document.getElementById('toastMessage');
+      text.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window.toastTimer);
+      window.toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2500);
+    }
+
+    function setupAudio() {
+      audio.volume = state.volume;
+
+      audio.ontimeupdate = () => {
+        if (!isSeeking && audio.duration) {
+          const progress = (audio.currentTime / audio.duration) * 100;
+          seekScrubber.value = progress;
+          document.getElementById('currTimeLabel').textContent = formatSeconds(audio.currentTime);
+          document.getElementById('totalTimeLabel').textContent = formatSeconds(audio.duration);
+        }
+      };
+
+      audio.onloadedmetadata = () => {
+        document.getElementById('totalTimeLabel').textContent = formatSeconds(audio.duration);
+        if (state.currentTrackIndex >= 0 && state.tracks[state.currentTrackIndex]) {
+          state.tracks[state.currentTrackIndex].duration = Math.floor(audio.duration);
+          renderTracksTable();
+        }
+      };
+
+      audio.onended = () => {
+        if (state.isRepeat) {
+          audio.currentTime = 0;
+          audio.play();
+        } else {
+          playNext();
+        }
+      };
+
+      audio.onerror = () => {
+        state.isPlaying = false;
+        updatePlayerUI();
+      };
+    }
+
+    function setupMediaSession() {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
+        navigator.mediaSession.setActionHandler('pause', () => togglePlayPause());
+        navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+        navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+        navigator.mediaSession.setActionHandler('seekto', (details) => {
+          if (details.seekTime && audio.duration) {
+            audio.currentTime = details.seekTime;
+          }
+        });
+      }
+    }
+
+    function updateMediaSession(track) {
+      if ('mediaSession' in navigator && track) {
+        const artworkList = [];
+        if (track.coverUrl && track.coverUrl.length > 0) {
+          artworkList.push({ src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' });
+          artworkList.push({ src: track.coverUrl, sizes: '256x256', type: 'image/jpeg' });
+        } else {
+          artworkList.push({ src: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=512&q=80', sizes: '512x512', type: 'image/jpeg' });
+        }
+
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album || 'Spotify Music',
+          artwork: artworkList
+        });
+
+        if ('setPositionState' in navigator.mediaSession && audio.duration) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: audio.duration,
+              playbackRate: audio.playbackRate,
+              position: audio.currentTime
+            });
+          } catch(e) {}
+        }
+      }
+    }
+
+    function loadTrack(index, autoPlay = false) {
+      if (!state.tracks.length) return;
+      if (index < 0) index = state.tracks.length - 1;
+      if (index >= state.tracks.length) index = 0;
+
+      state.currentTrackIndex = index;
+      const track = state.tracks[index];
+
+      audio.src = track.audioUrl;
+      audio.load();
+      updatePlayerUI();
+      updateMediaSession(track);
+
+      if (autoPlay) {
+        audio.play().then(() => {
+          state.isPlaying = true;
+          updatePlayerUI();
+        }).catch(err => {
+          state.isPlaying = false;
+          updatePlayerUI();
+        });
+      }
+    }
+
+    function togglePlayPause() {
+      if (!audio.src) {
+        if (state.tracks.length > 0) loadTrack(0, true);
+        return;
+      }
+      if (audio.paused) {
+        audio.play().then(() => {
+          state.isPlaying = true;
+          updatePlayerUI();
+        }).catch(() => {
+          state.isPlaying = false;
+          updatePlayerUI();
+        });
+      } else {
+        audio.pause();
+        state.isPlaying = false;
+        updatePlayerUI();
+      }
+    }
+
+    function playNext() {
+      if (!state.tracks.length) return;
+      if (state.isShuffle) {
+        state.currentTrackIndex = Math.floor(Math.random() * state.tracks.length);
+      } else {
+        state.currentTrackIndex = (state.currentTrackIndex + 1) % state.tracks.length;
+      }
+      loadTrack(state.currentTrackIndex, true);
+    }
+
+    function playPrev() {
+      if (!state.tracks.length) return;
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+      } else {
+        state.currentTrackIndex = (state.currentTrackIndex - 1 + state.tracks.length) % state.tracks.length;
+      }
+      loadTrack(state.currentTrackIndex, true);
+    }
+
+    function onSeekInput(val) {
+      isSeeking = true;
+      if (audio.duration) {
+        const previewTime = (val / 100) * audio.duration;
+        document.getElementById('currTimeLabel').textContent = formatSeconds(previewTime);
+      }
+    }
+
+    function onSeekChange(val) {
+      if (audio.duration) {
+        audio.currentTime = (val / 100) * audio.duration;
+      }
+      isSeeking = false;
+    }
+
+    function setVolume(val) {
+      state.volume = parseFloat(val);
+      audio.volume = state.volume;
+      state.isMuted = (state.volume === 0);
+      updateVolumeIcon();
+    }
+
+    function toggleMute() {
+      if (state.isMuted) {
+        audio.volume = state.volume || 0.8;
+        volumeSlider.value = audio.volume;
+        state.isMuted = false;
+      } else {
+        audio.volume = 0;
+        volumeSlider.value = 0;
+        state.isMuted = true;
+      }
+      updateVolumeIcon();
+    }
+
+    function updateVolumeIcon() {
+      const icon = document.getElementById('volumeIcon');
+      if (state.isMuted || audio.volume === 0) {
+        icon.className = 'ph-bold ph-speaker-simple-slash text-lg text-red-400';
+      } else if (audio.volume < 0.5) {
+        icon.className = 'ph-bold ph-speaker-low text-lg text-spotify-subtext';
+      } else {
+        icon.className = 'ph-bold ph-speaker-high text-lg text-spotify-subtext';
+      }
+    }
+
+    function toggleShuffle() {
+      state.isShuffle = !state.isShuffle;
+      document.getElementById('shuffleBtn').classList.toggle('text-spotify-green', state.isShuffle);
+      showToast(state.isShuffle ? "Shuffle on" : "Shuffle off");
+    }
+
+    function toggleRepeat() {
+      state.isRepeat = !state.isRepeat;
+      document.getElementById('repeatBtn').classList.toggle('text-spotify-green', state.isRepeat);
+      showToast(state.isRepeat ? "Repeat on" : "Repeat off");
+    }
+
+    function toggleLikeTrack(id, event) {
+      if (event) event.stopPropagation();
+      const track = state.tracks.find(t => t.id === id);
+      if (track) {
+        track.liked = !track.liked;
+        if (isFirebaseReady && !track.id.startsWith('local-')) {
+          db.collection('tracks').doc(track.id).update({ liked: track.liked }).catch(console.error);
+        } else {
+          saveTracks();
+        }
+        renderTracksTable();
+        updatePlayerUI();
+        updateLikedCounter();
+        showToast(track.liked ? "Added to Liked Songs" : "Removed from Liked Songs");
+      }
+    }
+
+    function toggleLikeCurrent() {
+      if (state.currentTrackIndex < 0 || !state.tracks[state.currentTrackIndex]) return;
+      const track = state.tracks[state.currentTrackIndex];
+      toggleLikeTrack(track.id);
+    }
+
+    // Rename Functions
+    function openRenameModal(id, event) {
+      if (event) event.stopPropagation();
+      const track = state.tracks.find(t => t.id === id);
+      if (!track) return;
+      state.renamingTrackId = id;
+      document.getElementById('renameTitleInput').value = track.title;
+      document.getElementById('renameArtistInput').value = track.artist;
+      document.getElementById('renameModal').classList.remove('hidden');
+      document.getElementById('renameTitleInput').focus();
+    }
+
+    function closeRenameModal() {
+      document.getElementById('renameModal').classList.add('hidden');
+      state.renamingTrackId = null;
+    }
+
+    function saveRename() {
+      if (!state.renamingTrackId) return;
+      const track = state.tracks.find(t => t.id === state.renamingTrackId);
+      if (track) {
+        const newTitle = document.getElementById('renameTitleInput').value.trim();
+        const newArtist = document.getElementById('renameArtistInput').value.trim();
+        if (newTitle) track.title = newTitle;
+        if (newArtist) track.artist = newArtist;
+
+        if (isFirebaseReady && !track.id.startsWith('local-')) {
+          db.collection('tracks').doc(track.id).update({
+            title: track.title,
+            artist: track.artist
+          }).catch(console.error);
+        } else {
+          saveTracks();
+        }
+
+        renderTracksTable();
+        updatePlayerUI();
+        if (state.currentTrackIndex >= 0 && state.tracks[state.currentTrackIndex]?.id === track.id) {
+          updateMediaSession(track);
+        }
+        showToast(`Renamed to "${track.title}"`);
+      }
+      closeRenameModal();
+    }
+
+    async function removeTrack(id, event) {
+      if (event) event.stopPropagation();
+      const idx = state.tracks.findIndex(t => t.id === id);
+      if (idx !== -1) {
+        const removedTrack = state.tracks[idx];
+        const removedTitle = removedTrack.title;
+        const wasCurrent = state.currentTrackIndex === idx;
+
+        // Delete from Firebase Firestore & Storage if stored in cloud
+        if (isFirebaseReady && !removedTrack.id.startsWith('local-')) {
+          try {
+            await db.collection('tracks').doc(removedTrack.id).delete();
+            if (removedTrack.storagePath) {
+              await storage.ref(removedTrack.storagePath).delete().catch(() => {});
+            }
+          } catch (e) {
+            console.warn("Firebase delete error:", e);
+          }
+        }
+
+        state.tracks.splice(idx, 1);
+
+        if (wasCurrent) {
+          audio.pause();
+          audio.src = '';
+          state.isPlaying = false;
+          if (state.tracks.length > 0) {
+            state.currentTrackIndex = Math.min(idx, state.tracks.length - 1);
+            loadTrack(state.currentTrackIndex, false);
+          } else {
+            state.currentTrackIndex = -1;
+          }
+        } else if (state.currentTrackIndex > idx) {
+          state.currentTrackIndex--;
+        }
+
+        saveTracks();
+        renderTracksTable();
+        updatePlayerUI();
+        showToast(`Removed "${removedTitle}"`);
+      }
+    }
+
+    async function clearAllSongs() {
+      if (!state.tracks.length) {
+        showToast("Library is already empty");
+        return;
+      }
+      if (confirm("Are you sure you want to remove all songs from your player?")) {
+        audio.pause();
+        audio.src = '';
+        state.currentTrackIndex = -1;
+        state.isPlaying = false;
+
+        if (isFirebaseReady) {
+          try {
+            const batch = db.batch();
+            state.tracks.forEach(track => {
+              if (!track.id.startsWith('local-')) {
+                batch.delete(db.collection('tracks').doc(track.id));
+              }
+            });
+            await batch.commit();
+          } catch (e) {
+            console.warn("Clear cloud tracks error:", e);
+          }
+        }
+
+        state.tracks = [];
+        localStorage.removeItem('spotify_tracks');
+        renderTracksTable();
+        updatePlayerUI();
+        updateLikedCounter();
+        showToast("All songs removed");
+      }
+    }
+
+    // Sleep Timer
+    function toggleSleepTimerModal() {
+      const modal = document.getElementById('sleepTimerModal');
+      modal.classList.toggle('hidden');
+    }
+
+    function setSleepTimer(minutes) {
+      cancelSleepTimer();
+      state.sleepTimeLeft = minutes * 60;
+      document.getElementById('cancelSleepBtn').classList.remove('hidden');
+      document.getElementById('sleepTimerLabel').textContent = `${minutes}m sleep`;
+      document.getElementById('sleepTimerBtn').classList.add('border-spotify-green');
+      showToast(`Sleep timer set for ${minutes} minutes`);
+      toggleSleepTimerModal();
+
+      sleepInterval = setInterval(() => {
+        state.sleepTimeLeft--;
+        const minsRemaining = Math.ceil(state.sleepTimeLeft / 60);
+        document.getElementById('sleepTimerLabel').textContent = `${minsRemaining}m sleep`;
+
+        if (state.sleepTimeLeft <= 0) {
+          clearInterval(sleepInterval);
+          audio.pause();
+          state.isPlaying = false;
+          updatePlayerUI();
+          document.getElementById('sleepTimerLabel').textContent = "Sleep Timer";
+          document.getElementById('sleepTimerBtn').classList.remove('border-spotify-green');
+          document.getElementById('cancelSleepBtn').classList.add('hidden');
+          showToast("Sleep timer finished. Playback paused.");
+        }
+      }, 1000);
+    }
+
+    function cancelSleepTimer() {
+      if (sleepInterval) clearInterval(sleepInterval);
+      state.sleepTimeLeft = 0;
+      document.getElementById('sleepTimerLabel').textContent = "Sleep Timer";
+      document.getElementById('sleepTimerBtn').classList.remove('border-spotify-green');
+      document.getElementById('cancelSleepBtn').classList.add('hidden');
+      toggleSleepTimerModal();
+      showToast("Sleep timer cancelled");
+    }
+
+    function readAudioMetadata(file, callback) {
+      if (window.jsmediatags) {
+        window.jsmediatags.read(file, {
+          onSuccess: function(tag) {
+            const tags = tag.tags;
+            let title = tags.title || "";
+            let artist = tags.artist || "";
+            let album = tags.album || "";
+            let coverUrl = "";
+
+            if (tags.picture) {
+              const { data, format } = tags.picture;
+              let base64String = "";
+              for (let i = 0; i < data.length; i++) {
+                base64String += String.fromCharCode(data[i]);
+              }
+              coverUrl = `data:${format};base64,${window.btoa(base64String)}`;
+            }
+
+            callback({ title, artist, album, coverUrl });
+          },
+          onError: function(error) {
+            callback(null);
+          }
+        });
+      } else {
+        callback(null);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Audio File Processing (Firebase Upload + Local Blob fallback)
+    // -------------------------------------------------------------
+    async function processAudioFiles(fileList) {
+      const allowedExts = /\.(mp3|m4a|aac|wav|ogg|flac)$/i;
+      const validFiles = Array.from(fileList).filter(f => f.type.startsWith('audio/') || allowedExts.test(f.name));
+
+      if (!validFiles.length) {
+        alert("No supported audio files found.");
+        return;
+      }
+
+      showToast(`Loading ${validFiles.length} track${validFiles.length === 1 ? '' : 's'}...`);
+
+      for (let idx = 0; idx < validFiles.length; idx++) {
+        const file = validFiles[idx];
+        const objectUrl = URL.createObjectURL(file);
+        const nameWithoutExt = file.name.replace(/\.[^/.]+$/, "");
+        const ext = file.name.split('.').pop().toUpperCase();
+        const parts = nameWithoutExt.split(' - ');
+        let artist = parts.length > 1 ? parts[0].trim() : 'Artist';
+        let title = parts.length > 1 ? parts[1].trim() : nameWithoutExt.trim();
+        let album = `Local .${ext}`;
+        let coverUrl = '';
+
+        // Extract ID3 tags asynchronously
+        await new Promise(resolve => {
+          readAudioMetadata(file, (meta) => {
+            if (meta) {
+              if (meta.title && meta.title.trim().length > 0) title = meta.title.trim();
+              if (meta.artist && meta.artist.trim().length > 0) artist = meta.artist.trim();
+              if (meta.album && meta.album.trim().length > 0) album = meta.album.trim();
+              if (meta.coverUrl) coverUrl = meta.coverUrl;
+            }
+            resolve();
+          });
+        });
+
+        if (isFirebaseReady) {
+          try {
+            showToast(`Uploading "${title}" to Firebase...`);
+            const storagePath = `songs/${Date.now()}_${idx}_${file.name}`;
+            const fileRef = storage.ref(storagePath);
+            const uploadTask = await fileRef.put(file);
+            const downloadUrl = await uploadTask.ref.getDownloadURL();
+
+            await db.collection('tracks').add({
+              title,
+              artist,
+              album,
+              coverUrl,
+              audioUrl: downloadUrl,
+              storagePath,
+              duration: 0,
+              isLocal: false,
+              liked: false,
+              createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            showToast(`Uploaded "${title}" to cloud!`);
+          } catch (uploadErr) {
+            console.error("Firebase upload error:", uploadErr);
+            showToast(`Cloud upload failed. Saved locally.`);
+            // Local fallback
+            state.tracks.unshift({
+              id: 'local-' + Date.now() + '-' + idx,
+              title,
+              artist,
+              album,
+              duration: 0,
+              coverUrl,
+              audioUrl: objectUrl,
+              isLocal: true,
+              liked: false
+            });
+          }
+        } else {
+          // Firebase not configured: add to local memory
+          state.tracks.unshift({
+            id: 'local-' + Date.now() + '-' + idx,
+            title,
+            artist,
+            album,
+            duration: 0,
+            coverUrl,
+            audioUrl: objectUrl,
+            isLocal: true,
+            liked: false
+          });
+        }
+      }
+
+      renderTracksTable();
+      if (state.tracks.length > 0 && state.currentTrackIndex === -1) {
+        loadTrack(0, true);
+      }
+      showToast(`Finished loading ${validFiles.length} song${validFiles.length === 1 ? '' : 's'}`);
+    }
+
+    function handleFolderSelect(e) { processAudioFiles(e.target.files); }
+    function handleFileSelect(e) { processAudioFiles(e.target.files); }
+
+    function renderTracksTable() {
+      const tbody = document.getElementById('songsTableBody');
+      tbody.innerHTML = '';
+
+      let list = state.tracks;
+
+      if (state.searchQuery.trim() !== '') {
+        const q = state.searchQuery.toLowerCase();
+        list = list.filter(t => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
+      }
+
+      if (state.activeCategory === 'local') {
+        list = list.filter(t => t.isLocal);
+      } else if (state.activeCategory === 'liked') {
+        list = list.filter(t => t.liked);
+      }
+
+      document.getElementById('trackCountLabel').textContent = `${list.length} song${list.length === 1 ? '' : 's'}`;
+
+      if (!list.length) {
+        tbody.innerHTML = `
+          <div class="p-8 md:p-10 text-center text-spotify-subtext text-xs space-y-3">
+            <div class="w-12 h-12 rounded-full bg-zinc-800/80 mx-auto flex items-center justify-center text-zinc-500">
+              <i class="ph-bold ph-music-notes text-2xl"></i>
+            </div>
+            <div class="text-white font-semibold text-sm">No songs in this view</div>
+            <div class="text-zinc-400">Click <span class="text-spotify-green font-bold cursor-pointer" onclick="triggerFilePicker()">"Add Music"</span> or the folder button to load tracks.</div>
+          </div>`;
+        return;
+      }
+
+      list.forEach((track, idx) => {
+        const isCurrent = state.currentTrackIndex >= 0 && state.tracks[state.currentTrackIndex]?.id === track.id;
+        const row = document.createElement('div');
+        row.className = `song-row grid grid-cols-12 items-center px-2 md:px-4 py-2.5 rounded-md hover:bg-white/10 cursor-pointer transition-all duration-200 group ${isCurrent ? 'bg-white/10' : ''}`;
+        row.onclick = () => {
+          const originalIndex = state.tracks.findIndex(t => t.id === track.id);
+          loadTrack(originalIndex, true);
+        };
+
+        const artThumbnail = track.coverUrl
+          ? `<img src="${track.coverUrl}" class="w-9 h-9 md:w-10 md:h-10 rounded object-cover shadow-md shrink-0" alt="Cover">`
+          : `<div class="w-9 h-9 md:w-10 md:h-10 rounded bg-zinc-800 flex items-center justify-center text-spotify-subtext shrink-0 shadow-md group-hover:bg-zinc-700 transition">
+              <i class="ph-fill ph-music-note text-lg ${isCurrent ? 'text-spotify-green' : 'text-zinc-400'}"></i>
+            </div>`;
+
+        row.innerHTML = `
+          <div class="col-span-1 text-xs text-spotify-subtext flex items-center">
+            ${isCurrent && state.isPlaying ? '<span class="flex items-center gap-[1px]"><span class="equalizer-bar"></span><span class="equalizer-bar"></span><span class="equalizer-bar"></span><span class="equalizer-bar"></span></span>' : (idx + 1)}
+          </div>
+          <div class="col-span-8 sm:col-span-6 md:col-span-5 flex items-center gap-2.5 md:gap-3 overflow-hidden">
+            ${artThumbnail}
+            <div class="flex flex-col truncate">
+              <span class="text-xs md:text-sm font-semibold truncate ${isCurrent ? 'text-spotify-green' : 'text-white'} group-hover:text-white transition">${track.title}</span>
+              <span class="text-[10px] md:text-[11px] text-spotify-subtext truncate">${track.artist}</span>
+            </div>
+          </div>
+          <div class="col-span-3 hidden md:block text-xs text-spotify-subtext truncate">${track.album}</div>
+          <div class="col-span-3 sm:col-span-5 md:col-span-4 flex items-center justify-end gap-2.5 md:gap-4 text-xs text-spotify-subtext">
+            <button onclick="toggleLikeTrack('${track.id}', event)" class="spring-btn p-1.5" title="Like track">
+              <i class="${track.liked ? 'ph-fill ph-heart text-spotify-green text-base' : 'ph-bold ph-heart text-spotify-subtext hover:text-white text-base'}"></i>
+            </button>
+            <button onclick="openRenameModal('${track.id}', event)" class="spring-btn text-zinc-400 hover:text-white p-1.5" title="Rename track">
+              <i class="ph-bold ph-pencil-simple text-sm"></i>
+            </button>
+            <span class="hidden sm:inline w-10 text-right font-mono">${track.duration ? formatSeconds(track.duration) : '--:--'}</span>
+            <button onclick="removeTrack('${track.id}', event)" class="spring-btn text-zinc-500 hover:text-red-400 p-1.5" title="Remove track">
+              <i class="ph-bold ph-x text-sm"></i>
+            </button>
+          </div>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+
+    function updatePlayerUI() {
+      const track = state.currentTrackIndex >= 0 ? state.tracks[state.currentTrackIndex] : null;
+      const artImg = document.getElementById('nowPlayingArtImg');
+      const artIcon = document.getElementById('nowPlayingArtIcon');
+
+      if (track) {
+        document.getElementById('nowPlayingTitle').textContent = track.title;
+        document.getElementById('nowPlayingArtist').textContent = track.artist;
+
+        if (track.coverUrl) {
+          artImg.src = track.coverUrl;
+          artImg.classList.remove('hidden');
+          artIcon.classList.add('hidden');
+        } else {
+          artImg.classList.add('hidden');
+          artIcon.classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('nowPlayingTitle').textContent = 'No track selected';
+        document.getElementById('nowPlayingArtist').textContent = 'Ready to play';
+        artImg.classList.add('hidden');
+        artIcon.classList.remove('hidden');
+      }
+
+      const playIcon = document.getElementById('mainPlayIcon');
+      playIcon.className = state.isPlaying ? 'ph-fill ph-pause text-base' : 'ph-fill ph-play text-base translate-x-0.5';
+
+      const footerLikeIcon = document.getElementById('footerLikeIcon');
+      if (track && track.liked) {
+        footerLikeIcon.className = 'ph-fill ph-heart text-spotify-green text-base';
+      } else {
+        footerLikeIcon.className = 'ph-bold ph-heart text-spotify-subtext text-base';
+      }
+
+      renderTracksTable();
+    }
+
+    function handleSearch(query) {
+      state.searchQuery = query;
+      renderTracksTable();
+    }
+
+    function focusSearchInput() {
+      const input = document.getElementById('globalSearchInput');
+      input.focus();
+      input.select();
+    }
+
+    function setFilterCategory(cat) {
+      state.activeCategory = cat;
+      const pillAll = document.getElementById('pillAll');
+      const pillLiked = document.getElementById('pillLiked');
+      const pillLocal = document.getElementById('pillLocal');
+      const sideAll = document.getElementById('sidePillAll');
+      const sideLiked = document.getElementById('sidePillLiked');
+
+      [pillAll, pillLiked, pillLocal].forEach(p => {
+        p.className = 'cat-pill bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs font-semibold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95';
+      });
+
+      if (cat === 'all') {
+        pillAll.className = 'cat-pill active bg-white text-black text-xs font-bold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95';
+        if (sideAll) sideAll.className = 'bg-white text-black text-xs px-3 py-1.5 rounded-full font-bold transition whitespace-nowrap';
+        if (sideLiked) sideLiked.className = 'bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs px-3 py-1.5 rounded-full font-medium transition whitespace-nowrap';
+      } else if (cat === 'liked') {
+        pillLiked.className = 'cat-pill active bg-white text-black text-xs font-bold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95';
+        if (sideLiked) sideLiked.className = 'bg-white text-black text-xs px-3 py-1.5 rounded-full font-bold transition whitespace-nowrap';
+        if (sideAll) sideAll.className = 'bg-spotify-elevated hover:bg-spotify-cardHover text-white text-xs px-3 py-1.5 rounded-full font-medium transition whitespace-nowrap';
+      } else {
+        pillLocal.className = 'cat-pill active bg-white text-black text-xs font-bold px-4 py-1.5 rounded-full transition hover:scale-105 active:scale-95';
+      }
+
+      renderTracksTable();
+    }
+
+    function playHeroTrack() { 
+      if (state.tracks.length > 0) {
+        loadTrack(0, true);
+      } else {
+        triggerFilePicker();
+      }
+    }
+
+    function formatSeconds(sec) {
+      if (isNaN(sec) || !sec) return "0:00";
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function navigateTab(tab) {
+      if (tab === 'home') {
+        document.getElementById('heroBanner').classList.remove('hidden');
+        document.getElementById('tableHeaderTitle').textContent = 'Tracks';
+      } else if (tab === 'library') {
+        document.getElementById('heroBanner').classList.add('hidden');
+        document.getElementById('tableHeaderTitle').textContent = 'Your Saved Library';
+      }
+      renderTracksTable();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlayPause();
+      } else if (e.code === 'ArrowRight') {
+        if (audio.duration) audio.currentTime = Math.min(audio.currentTime + 5, audio.duration);
+      } else if (e.code === 'ArrowLeft') {
+        if (audio.duration) audio.currentTime = Math.max(audio.currentTime - 5, 0);
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        setVolume(Math.min(audio.volume + 0.05, 1));
+        volumeSlider.value = audio.volume;
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        setVolume(Math.max(audio.volume - 0.05, 0));
+        volumeSlider.value = audio.volume;
+      } else if (e.key.toLowerCase() === 'm') {
+        toggleMute();
+      } else if (e.key.toLowerCase() === 'l') {
+        toggleLikeCurrent();
+      }
+    });
+  </script>
+</body>
+</html>
